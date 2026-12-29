@@ -126,6 +126,13 @@ class Defaults(BaseModel):
         default="evolve",
         description="Schema drift policy for every table that does not set its own.",
     )
+    table: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Table keys that apply to every table that does not set them itself "
+        "(`strategy`, `depends_on`, `tags`, `merge`, `schema_policy`). A layer's own "
+        "`defaults` block takes precedence, the table itself over both. `depends_on` "
+        "reaches tables with a `logic` file only.",
+    )
 
 
 class System(BaseModel):
@@ -214,7 +221,10 @@ class Table(BaseModel):
         default_factory=list,
         description="Columns that identify a row. Required for scd1, scd2 and unknown_member.",
     )
-    strategy: Strategy = Field(description="How the result is written to the table.")
+    strategy: Strategy = Field(
+        description="How the result is written to the table. Required, on the table or "
+        "through a defaults block."
+    )
     merge: Merge = Field(
         default_factory=Merge,
         description="Options for the scd1 and scd2 strategies.",
@@ -258,6 +268,56 @@ class Table(BaseModel):
         return self
 
 
+# The table keys a `defaults.table` or `<layer>.defaults` block may carry. Keys that
+# identify one table (`source`, `logic`, `business_key`, ...) are not defaults.
+TABLE_DEFAULT_KEYS = frozenset({"strategy", "depends_on", "tags", "merge", "schema_policy"})
+
+
+def resolve_table_defaults(raw: dict[str, Any]) -> dict[str, Any]:
+    """`raw` with `defaults.table` and every `<layer>.defaults` written into the tables.
+
+    The closer block wins: table over layer over pipeline. A value replaces the
+    inherited one; `merge` is combined key by key. `tags` are replaced, not
+    appended, so a table's tags can be read off its own entry. A `depends_on`
+    default reaches tables with a `logic` file only. Idempotent, and
+    `raw` is not modified. Blocks that are not mappings are left for the loader
+    to reject.
+    """
+    pipeline = raw.get("defaults")
+    pipeline_table = pipeline.get("table") if isinstance(pipeline, dict) else None
+    resolved: dict[str, Any] = {}
+    for layer_name, layer in raw.items():
+        if (
+            layer_name in RESERVED_TOP_LEVEL_KEYS
+            or not isinstance(layer, dict)
+            or not isinstance(layer.get("tables"), dict)
+        ):
+            resolved[layer_name] = layer
+            continue
+        blocks = [b for b in (pipeline_table, layer.get("defaults")) if isinstance(b, dict)]
+        tables = {
+            name: _with_defaults(table, blocks) if isinstance(table, dict) else table
+            for name, table in layer["tables"].items()
+        }
+        resolved[layer_name] = {**layer, "tables": tables}
+    return resolved
+
+
+def _with_defaults(table: dict[str, Any], blocks: list[dict[str, Any]]) -> dict[str, Any]:
+    merged: dict[str, Any] = {}
+    for block in [*blocks, table]:
+        for key, value in block.items():
+            if key == "depends_on" and block is not table and "logic" not in table:
+                # A source table reads a system, not other tables.
+                continue
+            inherited = merged.get(key)
+            if key == "merge" and isinstance(value, dict) and isinstance(inherited, dict):
+                merged[key] = {**inherited, **value}
+            else:
+                merged[key] = value
+    return merged
+
+
 class PipelineConfig(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -270,6 +330,7 @@ class PipelineConfig(BaseModel):
 
     @classmethod
     def from_validated_raw(cls, raw: dict[str, Any]) -> PipelineConfig:
+        raw = resolve_table_defaults(raw)
         defaults = Defaults.model_validate(raw.get("defaults", {}))
         systems = {
             name: System.model_validate(system_raw)

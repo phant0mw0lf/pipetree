@@ -49,6 +49,10 @@
           ],
           "title": "Schema Policy",
           "type": "string"
+        },
+        "table": {
+          "$ref": "#/$defs/TableDefaults",
+          "description": "Table keys that apply to every table that does not set them itself (`strategy`, `depends_on`, `tags`, `merge`, `schema_policy`). A layer's own `defaults` block takes precedence, the table itself over both. `depends_on` reaches tables with a `logic` file only."
         }
       },
       "title": "Defaults",
@@ -110,8 +114,13 @@
           "additionalProperties": {
             "$ref": "#/$defs/Table"
           }
+        },
+        "defaults": {
+          "$ref": "#/$defs/TableDefaults",
+          "description": "Table keys for every table of this layer that does not set them itself."
         }
       },
+      "additionalProperties": false,
       "required": [
         "tables"
       ]
@@ -296,7 +305,7 @@
           "type": "array"
         },
         "strategy": {
-          "description": "How the result is written to the table.",
+          "description": "How the result is written to the table. Required, on the table or through a defaults block.",
           "enum": [
             "scd2",
             "scd1",
@@ -364,9 +373,6 @@
           "type": "array"
         }
       },
-      "required": [
-        "strategy"
-      ],
       "title": "Table",
       "type": "object",
       "description": "One table. Exactly one of `source` and `logic`.",
@@ -382,6 +388,63 @@
           ]
         }
       ]
+    },
+    "TableDefaults": {
+      "title": "TableDefaults",
+      "description": "Table keys for more than one table. The table itself wins over its layer's `defaults`, the layer over `defaults.table`. `merge` is combined key by key, every other value is replaced.",
+      "type": "object",
+      "properties": {
+        "depends_on": {
+          "anyOf": [
+            {
+              "const": "auto",
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "description": "`auto` reads the logic file; a list names parent tables (fqn or unambiguous bare name).",
+          "title": "Depends On"
+        },
+        "merge": {
+          "$ref": "#/$defs/Merge",
+          "description": "Options for the scd1 and scd2 strategies."
+        },
+        "schema_policy": {
+          "description": "Schema drift policy for this table. Defaults to `defaults.schema_policy`.",
+          "enum": [
+            "evolve",
+            "fail",
+            "ignore"
+          ],
+          "title": "Schema Policy",
+          "type": "string"
+        },
+        "strategy": {
+          "description": "How the result is written to the table. Required, on the table or through a defaults block.",
+          "enum": [
+            "scd2",
+            "scd1",
+            "replace",
+            "append"
+          ],
+          "title": "Strategy",
+          "type": "string"
+        },
+        "tags": {
+          "description": "Labels for selecting tables with `pipetree run --tag`. Lowercase letters, digits, `-` and `_`, starting with a letter or digit, at most 40 characters, no duplicates within a table.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Tags",
+          "type": "array"
+        }
+      },
+      "additionalProperties": false
     }
   }
 }
