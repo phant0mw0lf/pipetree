@@ -49,6 +49,10 @@
           ],
           "title": "Schema Policy",
           "type": "string"
+        },
+        "table": {
+          "$ref": "#/$defs/TableDefaults",
+          "description": "Table keys that apply to every table that does not set them itself (`strategy`, `depends_on`, `tags`, `merge`, `schema_policy`, `row_filter`). A layer's own `defaults` block takes precedence, the table itself over both. `depends_on` reaches tables with a `logic` file only."
         }
       },
       "title": "Defaults",
@@ -110,8 +114,13 @@
           "additionalProperties": {
             "$ref": "#/$defs/Table"
           }
+        },
+        "defaults": {
+          "$ref": "#/$defs/TableDefaults",
+          "description": "Table keys for every table of this layer that does not set them itself."
         }
       },
+      "additionalProperties": false,
       "required": [
         "tables"
       ]
@@ -200,6 +209,41 @@
         }
       },
       "title": "Notifications",
+      "type": "object"
+    },
+    "RowFilter": {
+      "additionalProperties": false,
+      "properties": {
+        "function": {
+          "description": "Name of the filter function, as the platform resolves it (`schema.function`, or with the catalog).",
+          "title": "Function",
+          "type": "string"
+        },
+        "columns": {
+          "description": "Columns of the table passed to the function, in its parameter order.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Columns",
+          "type": "array"
+        },
+        "on_missing_columns": {
+          "default": "fail",
+          "description": "What happens when the table lacks one of `columns`: `fail` fails the table before anything is written, `skip` writes it without a filter. `skip` is for a filter set in a defaults block that also reaches tables it does not concern.",
+          "enum": [
+            "fail",
+            "skip"
+          ],
+          "title": "On Missing Columns",
+          "type": "string"
+        }
+      },
+      "required": [
+        "function",
+        "columns"
+      ],
+      "title": "RowFilter",
       "type": "object"
     },
     "SecretRef": {
@@ -296,7 +340,7 @@
           "type": "array"
         },
         "strategy": {
-          "description": "How the result is written to the table.",
+          "description": "How the result is written to the table. Required, on the table or through a defaults block.",
           "enum": [
             "scd2",
             "scd1",
@@ -355,6 +399,17 @@
           "description": "Name of a generated integer key column (scd1 and scd2 only). The unknown member gets -1.",
           "title": "Surrogate Key"
         },
+        "row_filter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RowFilter"
+            },
+            {
+              "const": "none"
+            }
+          ],
+          "description": "Row filter the table must carry. Set before the first row is written and checked before every later write; the table fails if it cannot be set. `none` switches off a filter inherited from a defaults block. Needs a platform with row filters (Databricks Unity Catalog)."
+        },
         "tags": {
           "description": "Labels for selecting tables with `pipetree run --tag`. Lowercase letters, digits, `-` and `_`, starting with a letter or digit, at most 40 characters, no duplicates within a table.",
           "items": {
@@ -364,9 +419,6 @@
           "type": "array"
         }
       },
-      "required": [
-        "strategy"
-      ],
       "title": "Table",
       "type": "object",
       "description": "One table. Exactly one of `source` and `logic`.",
@@ -382,6 +434,74 @@
           ]
         }
       ]
+    },
+    "TableDefaults": {
+      "title": "TableDefaults",
+      "description": "Table keys for more than one table. The table itself wins over its layer's `defaults`, the layer over `defaults.table`. `merge` is combined key by key, every other value is replaced.",
+      "type": "object",
+      "properties": {
+        "depends_on": {
+          "anyOf": [
+            {
+              "const": "auto",
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "description": "`auto` reads the logic file; a list names parent tables (fqn or unambiguous bare name).",
+          "title": "Depends On"
+        },
+        "merge": {
+          "$ref": "#/$defs/Merge",
+          "description": "Options for the scd1 and scd2 strategies."
+        },
+        "row_filter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RowFilter"
+            },
+            {
+              "const": "none"
+            }
+          ],
+          "description": "Row filter the table must carry. Set before the first row is written and checked before every later write; the table fails if it cannot be set. `none` switches off a filter inherited from a defaults block. Needs a platform with row filters (Databricks Unity Catalog)."
+        },
+        "schema_policy": {
+          "description": "Schema drift policy for this table. Defaults to `defaults.schema_policy`.",
+          "enum": [
+            "evolve",
+            "fail",
+            "ignore"
+          ],
+          "title": "Schema Policy",
+          "type": "string"
+        },
+        "strategy": {
+          "description": "How the result is written to the table. Required, on the table or through a defaults block.",
+          "enum": [
+            "scd2",
+            "scd1",
+            "replace",
+            "append"
+          ],
+          "title": "Strategy",
+          "type": "string"
+        },
+        "tags": {
+          "description": "Labels for selecting tables with `pipetree run --tag`. Lowercase letters, digits, `-` and `_`, starting with a letter or digit, at most 40 characters, no duplicates within a table.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Tags",
+          "type": "array"
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

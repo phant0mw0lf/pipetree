@@ -42,6 +42,36 @@ The job parameters are `catalog`, `key_vault_url`, `key_vault_credential`, `tags
 
 Nothing is stored in Databricks, and no shared Entra application needs access to the vault. Secret names are Key Vault names: letters, digits and hyphens. Needs `pipetree-meta[azure]` on the cluster and Databricks Runtime 16.2+ (or 15.4 LTS). Service credentials are Python only, driver-side, and not available on SQL warehouses. To use another store, pass `secret_resolver` to `DatabricksPlatform`.
 
+## Row filters
+
+A table can declare the Unity Catalog row filter it must carry. pipetree sets it before the first row is written and checks it before every later write.
+
+```yaml validate
+systems: {}
+
+gold:
+  defaults:
+    strategy: replace
+    depends_on: auto
+    row_filter:
+      function: security.customer_filter
+      columns: [partner_id]
+  tables:
+    fact_sales:
+      logic: logic/gold/fact_sales.sql
+    dim_date:
+      logic: logic/gold/dim_date.sql
+      row_filter: none
+```
+
+* **New table.** It is created empty, gets the filter, and is loaded afterwards. There is no moment in which it holds rows without the filter.
+* **Existing table.** The filter is read from the catalog before the write. If it is missing or a different one, it is set first; the run notes `row filter set: <function>`.
+* **Cannot be set.** The table fails and is not written, for example when the principal lacks `EXECUTE` on the function. A new table stays empty.
+* **Columns.** A table that lacks one of `columns` fails before anything is written. `row_filter: none` on the table leaves it unfiltered on purpose; `on_missing_columns: skip` on the filter does the same for every table the filter reaches.
+* **Other platforms.** A table with a `row_filter` fails on a platform without row filters (local, Fabric) and is not written unfiltered.
+
+The function is yours to create and to grant; pipetree only attaches it. Writing a table again does not remove its filter: an overwrite of a Unity Catalog table keeps the row filter and the table comment (column comments are lost).
+
 ## Notes
 
 * `dbutils` and `spark` are injected into a notebook. In a Python file task, use `DBUtils(spark)` from `pyspark.dbutils`.
