@@ -126,6 +126,13 @@ class Defaults(BaseModel):
         default="evolve",
         description="Schema drift policy for every table that does not set its own.",
     )
+    table: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Table keys that apply to every table that does not set them itself "
+        "(`strategy`, `depends_on`, `tags`, `merge`, `schema_policy`, `row_filter`). A layer's own "
+        "`defaults` block takes precedence, the table itself over both. `depends_on` "
+        "reaches tables with a `logic` file only.",
+    )
 
 
 class System(BaseModel):
@@ -192,6 +199,25 @@ class Merge(BaseModel):
     )
 
 
+class RowFilter(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    function: str = Field(
+        description="Name of the filter function, as the platform resolves it "
+        "(`schema.function`, or with the catalog)."
+    )
+    columns: list[str] = Field(
+        min_length=1,
+        description="Columns of the table passed to the function, in its parameter order.",
+    )
+    on_missing_columns: Literal["fail", "skip"] = Field(
+        default="fail",
+        description="What happens when the table lacks one of `columns`: `fail` fails the "
+        "table before anything is written, `skip` writes it without a filter. `skip` is for "
+        "a filter set in a defaults block that also reaches tables it does not concern.",
+    )
+
+
 class Table(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -214,7 +240,10 @@ class Table(BaseModel):
         default_factory=list,
         description="Columns that identify a row. Required for scd1, scd2 and unknown_member.",
     )
-    strategy: Strategy = Field(description="How the result is written to the table.")
+    strategy: Strategy = Field(
+        description="How the result is written to the table. Required, on the table or "
+        "through a defaults block."
+    )
     merge: Merge = Field(
         default_factory=Merge,
         description="Options for the scd1 and scd2 strategies.",
@@ -240,6 +269,13 @@ class Table(BaseModel):
         description="Name of a generated integer key column (scd1 and scd2 only). "
         "The unknown member gets -1.",
     )
+    row_filter: RowFilter | None = Field(
+        default=None,
+        description="Row filter the table must carry. Set before the first row is written "
+        "and checked before every later write; the table fails if it cannot be set. "
+        "`none` switches off a filter inherited from a defaults block. Needs a platform "
+        "with row filters (Databricks Unity Catalog).",
+    )
     tags: list[str] = Field(
         default_factory=list,
         description="Labels for selecting tables with `pipetree run --tag`. Lowercase letters, "
@@ -258,6 +294,58 @@ class Table(BaseModel):
         return self
 
 
+# The table keys a `defaults.table` or `<layer>.defaults` block may carry. Keys that
+# identify one table (`source`, `logic`, `business_key`, ...) are not defaults.
+TABLE_DEFAULT_KEYS = frozenset(
+    {"strategy", "depends_on", "tags", "merge", "schema_policy", "row_filter"}
+)
+
+
+def resolve_table_defaults(raw: dict[str, Any]) -> dict[str, Any]:
+    """`raw` with `defaults.table` and every `<layer>.defaults` written into the tables.
+
+    The closer block wins: table over layer over pipeline. A value replaces the
+    inherited one; `merge` is combined key by key. `tags` are replaced, not
+    appended, so a table's tags can be read off its own entry. A `depends_on`
+    default reaches tables with a `logic` file only. Idempotent, and
+    `raw` is not modified. Blocks that are not mappings are left for the loader
+    to reject.
+    """
+    pipeline = raw.get("defaults")
+    pipeline_table = pipeline.get("table") if isinstance(pipeline, dict) else None
+    resolved: dict[str, Any] = {}
+    for layer_name, layer in raw.items():
+        if (
+            layer_name in RESERVED_TOP_LEVEL_KEYS
+            or not isinstance(layer, dict)
+            or not isinstance(layer.get("tables"), dict)
+        ):
+            resolved[layer_name] = layer
+            continue
+        blocks = [b for b in (pipeline_table, layer.get("defaults")) if isinstance(b, dict)]
+        tables = {
+            name: _with_defaults(table, blocks) if isinstance(table, dict) else table
+            for name, table in layer["tables"].items()
+        }
+        resolved[layer_name] = {**layer, "tables": tables}
+    return resolved
+
+
+def _with_defaults(table: dict[str, Any], blocks: list[dict[str, Any]]) -> dict[str, Any]:
+    merged: dict[str, Any] = {}
+    for block in [*blocks, table]:
+        for key, value in block.items():
+            if key == "depends_on" and block is not table and "logic" not in table:
+                # A source table reads a system, not other tables.
+                continue
+            inherited = merged.get(key)
+            if key == "merge" and isinstance(value, dict) and isinstance(inherited, dict):
+                merged[key] = {**inherited, **value}
+            else:
+                merged[key] = value
+    return merged
+
+
 class PipelineConfig(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -270,6 +358,7 @@ class PipelineConfig(BaseModel):
 
     @classmethod
     def from_validated_raw(cls, raw: dict[str, Any]) -> PipelineConfig:
+        raw = resolve_table_defaults(raw)
         defaults = Defaults.model_validate(raw.get("defaults", {}))
         systems = {
             name: System.model_validate(system_raw)
@@ -314,4 +403,12 @@ def _build_table(
         schema_policy=table_raw.get("schema_policy", defaults.schema_policy),
         surrogate_key=table_raw.get("surrogate_key"),
         tags=table_raw.get("tags", []),
+        row_filter=_build_row_filter(table_raw.get("row_filter")),
     )
+
+
+def _build_row_filter(raw: Any) -> RowFilter | None:
+    # `none` is how a table opts out of a filter it would inherit.
+    if raw is None or raw == "none":
+        return None
+    return RowFilter.model_validate(raw)

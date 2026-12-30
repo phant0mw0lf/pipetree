@@ -37,11 +37,52 @@ silver:
 
 Three kinds of top-level keys:
 
-- `defaults`: values for every table. Today `schema_policy` (`evolve`, `fail`, `ignore`).
+- `defaults`: values for every table: `schema_policy` (`evolve`, `fail`, `ignore`) and a `table` block, see [Table defaults](#table-defaults).
 - `systems`: where data comes from. `type` picks the reader, the other keys go to it. See the [YAML reference](../../reference/yaml/).
 - Every other key is a **layer** with a `tables` map. The layer is a namespace and the default schema of its tables (`bronze.customer`). It is not an execution barrier: order comes from the [dependency tree](../dependency-tree/).
 
 A table has either a `source` (a system and an object) or a `logic` file (`.sql` or `.py`, path relative to the config), never both. `strategy` is required: [`replace`](../../merge/replace/), [`append`](../../merge/append/), [`scd1`](../../merge/scd1/) or [`scd2`](../../merge/scd2/). A bare table name works in `depends_on` and `--select` as long as only one table has it.
+
+## Table defaults
+
+What most tables of a pipeline or of a layer have in common is written once: under `defaults.table` for every table, under a layer's `defaults` for the tables of that layer.
+
+```yaml validate
+defaults:
+  table:
+    depends_on: auto
+
+systems:
+  crm:
+    type: csv
+    path: landing/crm/account.csv
+
+bronze:
+  defaults:
+    strategy: scd1
+    tags: [crm]
+  tables:
+    customer:
+      source: { system: crm, object: account }
+      business_key: [accountid]
+
+gold:
+  defaults:
+    strategy: replace
+  tables:
+    dim_customer:
+      logic: logic/dim_customer.sql
+    dim_customer_history:
+      logic: logic/dim_customer_history.sql
+      strategy: scd2
+      business_key: [accountid]
+```
+
+- The keys are `strategy`, `depends_on`, `tags`, `merge` and `schema_policy`. Keys that describe one table (`source`, `logic`, `business_key`, ...) are not defaults.
+- The closer block wins: the table over its layer, the layer over `defaults.table`.
+- A value replaces the inherited one. `tags` are replaced too, not appended, so the tags of a table can be read off its own entry. Only `merge` is combined key by key.
+- A `depends_on` default reaches tables with a `logic` file only; a source table reads a system, not other tables.
+- A value is checked on the table it reaches, so an error names that table.
 
 ## Secrets
 

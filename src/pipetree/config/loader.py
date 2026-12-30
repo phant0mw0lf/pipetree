@@ -22,12 +22,15 @@ from pipetree.config.errors import ConfigError
 from pipetree.model import (
     DELETE_MARKER_COLUMN,
     RESERVED_AUDIT_COLUMNS,
+    TABLE_DEFAULT_KEYS,
     TAG_MAX_LENGTH,
     TAG_PATTERN,
     Merge,
     Notifications,
+    RowFilter,
     Source,
     Table,
+    resolve_table_defaults,
 )
 
 RESERVED_TOP_LEVEL_KEYS = {"defaults", "systems", "notifications"}
@@ -36,6 +39,7 @@ RESERVED_TOP_LEVEL_KEYS = {"defaults", "systems", "notifications"}
 TABLE_KEYS = frozenset(Table.model_fields) - {"name", "layer", "fqn"}
 MERGE_KEYS = frozenset(Merge.model_fields)
 SOURCE_KEYS = frozenset(Source.model_fields)
+LAYER_KEYS = frozenset({"tables", "defaults"})
 # Order matches the post's schema (`scd2 | scd1 | replace | append`,
 # `soft | hard | ignore`), not alphabetical, so error messages read the way
 # the docs do.
@@ -44,7 +48,10 @@ VALID_DELETE_MODES = ("soft", "hard", "ignore")
 
 
 def load_config(path: str | Path) -> dict[str, Any]:
-    """Read and validate the YAML file at ``path``, returning the raw dict."""
+    """Read and validate the YAML file at ``path``, returning the raw dict.
+
+    The tables in the result carry the values of `defaults.table` and of their
+    layer's `defaults` block (see `resolve_table_defaults`)."""
     text = Path(path).read_text()
 
     try:
@@ -53,7 +60,7 @@ def load_config(path: str | Path) -> dict[str, Any]:
         raise ConfigError(path="<yaml>", reason=f"invalid YAML syntax: {exc}") from exc
 
     validate_raw(raw)
-    return raw
+    return resolve_table_defaults(raw)
 
 
 def validate_raw(raw: Any) -> None:
@@ -64,8 +71,13 @@ def validate_raw(raw: Any) -> None:
     systems = raw.get("systems", {})
     _validate_systems(systems)
     _validate_notifications(raw.get("notifications"))
+    defaults = raw.get("defaults")
+    if isinstance(defaults, dict) and "table" in defaults:
+        _validate_table_defaults("defaults.table", defaults["table"])
 
-    for layer_name, layer in raw.items():
+    # A table is checked with its defaults applied, so a `strategy` that only a
+    # defaults block sets counts as set.
+    for layer_name, layer in resolve_table_defaults(raw).items():
         if layer_name in RESERVED_TOP_LEVEL_KEYS:
             continue
         _validate_layer(layer_name, layer, systems)
@@ -103,8 +115,20 @@ def _validate_layer(layer_name: str, layer: Any, systems: dict[str, Any]) -> Non
             reason="must be a mapping of table name to table config",
         )
 
+    _reject_unknown_keys(layer_name, layer, LAYER_KEYS)
+    if "defaults" in layer:
+        _validate_table_defaults(f"{layer_name}.defaults", layer["defaults"])
+
     for table_name, table in tables.items():
         _validate_table(f"{layer_name}.tables.{table_name}", table, systems)
+
+
+def _validate_table_defaults(path: str, block: Any) -> None:
+    """A `defaults.table` or `<layer>.defaults` block: only keys that make sense
+    for more than one table. The values are checked on the tables they reach."""
+    if not isinstance(block, dict):
+        raise ConfigError(path=path, reason="must be a mapping of table keys")
+    _reject_unknown_keys(path, block, TABLE_DEFAULT_KEYS)
 
 
 def _validate_table(path: str, table: Any, systems: dict[str, Any]) -> None:
@@ -152,6 +176,9 @@ def _validate_table(path: str, table: Any, systems: dict[str, Any]) -> None:
     if "tags" in table:
         _validate_tags(f"{path}.tags", table["tags"])
 
+    if "row_filter" in table:
+        _validate_row_filter(f"{path}.row_filter", table["row_filter"])
+
     # After unknown_member and surrogate_key, which name their own key when the
     # business key is missing.
     if strategy in ("scd1", "scd2") and not table.get("business_key"):
@@ -186,6 +213,21 @@ def _validate_tags(path: str, tags: Any) -> None:
         if tag in seen:
             raise ConfigError(path=f"{path}[{i}]", reason=f"duplicate tag {tag!r}")
         seen.add(tag)
+
+
+def _validate_row_filter(path: str, row_filter: Any) -> None:
+    if row_filter == "none":
+        return
+    if not isinstance(row_filter, dict):
+        raise ConfigError(
+            path=path, reason="must be a mapping with 'function' and 'columns', or none"
+        )
+    try:
+        RowFilter.model_validate(row_filter)
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        location = ".".join([path, *(str(part) for part in first["loc"])])
+        raise ConfigError(path=location, reason=first["msg"]) from exc
 
 
 def _validate_surrogate_key(path: str, table: dict[str, Any], strategy: str) -> None:
