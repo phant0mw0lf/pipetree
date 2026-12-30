@@ -56,6 +56,8 @@ def _create_secret_client(vault_url: str, credential: Any) -> Any:
 
 class DatabricksPlatform:
     name = "databricks"
+    # Unity Catalog row filters: a table's `row_filter` can be applied here.
+    supports_row_filters = True
 
     def __init__(
         self,

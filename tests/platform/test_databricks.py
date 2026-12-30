@@ -296,3 +296,7 @@ def test_create_secret_client_builds_the_key_vault_client(monkeypatch: pytest.Mo
     assert isinstance(client, FakeSdkSecretClient)
     assert client.vault_url == VAULT
     assert client.credential is credential
+
+
+def test_databricks_has_row_filters():
+    assert DatabricksPlatform(catalog="main").supports_row_filters is True

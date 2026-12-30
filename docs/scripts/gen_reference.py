@@ -76,6 +76,12 @@ def build_schema() -> dict[str, Any]:
         "Schema the table is created in. Defaults to the layer name."
     )
     table["properties"]["table_schema"].pop("default", None)
+    # `row_filter: none` switches an inherited filter off; null is not written in YAML.
+    table["properties"]["row_filter"]["anyOf"] = [
+        {"$ref": "#/$defs/RowFilter"},
+        {"const": "none"},
+    ]
+    table["properties"]["row_filter"].pop("default", None)
 
     defs["TableDefaults"] = {
         "title": "TableDefaults",
@@ -258,6 +264,12 @@ def render_yaml(schema: dict[str, Any]) -> str:
         ),
         section("Email", "EmailNotification", "Under `notifications.email`."),
         section("Source", "Source", "Under a table's `source`."),
+        section(
+            "RowFilter",
+            "RowFilter",
+            "Under a table's `row_filter`, or in a defaults block. "
+            "See [Databricks](../../guides/databricks/#row-filters).",
+        ),
         section(
             "Merge",
             "Merge",
