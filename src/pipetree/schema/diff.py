@@ -1,6 +1,7 @@
 """Classifies the difference between a source's schema and a target
 table's existing schema: added, removed, retyped, or a nullability
-change. Pure comparison over `ColumnSchema` dicts - no engine needed."""
+change (a nullable source column for a NOT NULL target column; the other
+direction is no drift). Pure comparison over `ColumnSchema` dicts - no engine needed."""
 
 from __future__ import annotations
 
@@ -44,7 +45,11 @@ def diff_schemas(
             changes.append(
                 SchemaChange("retyped", name, old_type=tgt.data_type, new_type=col.data_type)
             )
-        elif col.nullable != tgt.nullable:
+        elif col.nullable and not tgt.nullable:
+            # Only this direction is drift: a NULL could reach a NOT NULL
+            # column. A source column that cannot be NULL (a literal, a
+            # count) fits a nullable target as it is - and every table
+            # pipetree writes has nullable columns.
             changes.append(
                 SchemaChange(
                     "nullability", name, old_nullable=tgt.nullable, new_nullable=col.nullable

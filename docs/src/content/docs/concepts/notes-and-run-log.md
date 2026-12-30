@@ -22,7 +22,7 @@ A **note** records something a merge changed without failing. The table still su
 | `n NULL-key row(s) dropped` | scd1 and scd2, and a table with `unknown_member` of any strategy, drop rows with a NULL business key. See [Merge options](../../merge/merge-options/#null-business-keys). |
 | `snapshot: n key(s) not in the source were deleted` | A `merge.snapshot` batch did not have these active keys, so they were deleted. See [Snapshot merge](../../merge/snapshot/). |
 | `input not refreshed: <table>` | The table ran while a table it reads did not, in a partial run. See [Tags](../tags/#inputs-that-are-not-refreshed). |
-| `schema: ...` | The source schema differs from the table: added, removed or retyped columns, or changed nullability. What happens depends on `schema_policy`. |
+| `schema: ...` | The source schema differs from the table: added, removed or retyped columns, or a nullable source column for a NOT NULL table column (a source column that cannot be NULL, such as a literal, is no difference). What happens depends on `schema_policy`. |
 
 Each note is also a `WARNING` log line. In the graph the table gets an amber badge, its hover text lists the notes and the end-of-run digest gets a `notes` column. See the [example](../../getting-started/with-problems/).
 
