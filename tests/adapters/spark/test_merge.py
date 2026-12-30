@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from pipetree.adapters.spark.merge import (
+    _in_place_update,
     drop_null_business_keys,
     merge_append,
     merge_replace,
@@ -652,8 +653,67 @@ def test_scd1_evolve_adds_a_new_column_and_records_the_drift(spark):
 
     written = rows(spark.table(table.fqn))
     assert written[2]["email"] == "bob@example.com"
-    assert written[1]["email"] is None  # the existing row, untouched, gets a null
+    assert written[1]["email"] is None  # a key the batch does not have keeps a null
     assert any("added: email" in c for c in result["schema_changes"])
+
+
+@pytest.mark.parametrize("strategy", ["scd1", "scd2"])
+def test_a_column_added_by_evolve_is_filled_in_unchanged_rows_without_a_new_version(
+    spark, strategy
+):
+    table = make_table(f"evolve_fill_{strategy}", strategy)
+    merge = merge_scd1 if strategy == "scd1" else merge_scd2
+    before = spark.createDataFrame([(1, "Alice"), (2, "Bob"), (3, "Cara")], "id int, name string")
+    merge(spark, table, before, 1, "crm")
+
+    merge(
+        spark,
+        table,
+        spark.createDataFrame(
+            [(1, "Alice", "a@example.com"), (2, "Bob", None), (3, "Carla", "c@example.com")],
+            "id int, name string, email string",
+        ),
+        2,
+        "crm",
+    )
+
+    current = spark.table(table.fqn)
+    if strategy == "scd2":
+        assert current.count() == 4  # only Cara -> Carla opened a version
+        current = current.filter("_is_current = true")
+    by_id = {r["id"]: r for r in current.collect()}
+    # Unchanged row: the new column is filled in place, the audit columns stay.
+    assert (by_id[1]["email"], by_id[1]["_execution_id"]) == ("a@example.com", 1)
+    # Nothing to fill: the row is not touched.
+    assert (by_id[2]["email"], by_id[2]["_execution_id"]) == (None, 1)
+    # A tracked change is written as a change, with the new column.
+    assert (by_id[3]["email"], by_id[3]["_execution_id"]) == ("c@example.com", 2)
+
+
+def test_without_a_known_target_schema_no_column_counts_as_added():
+    table = make_table("evolve_fill_unknown", "scd1", merge={"ignore_columns": ["seen"]})
+
+    assert _in_place_update(["id", "name"], table, None) is None
+    update = _in_place_update(["id", "name", "seen"], table, None)
+    assert update is not None and update[1] == {"seen": "source.seen"}
+
+
+def test_scd1_a_column_added_by_evolve_is_not_written_into_a_soft_deleted_row(spark):
+    table = make_table("evolve_fill_deleted", "scd1", merge={"delete_when": "name = 'gone'"})
+    ddl = "id int, name string"
+    merge_scd1(spark, table, spark.createDataFrame([(1, "Alice")], ddl), 1, "crm")
+    merge_scd1(spark, table, spark.createDataFrame([(1, "gone")], ddl), 2, "crm")
+
+    merge_scd1(
+        spark,
+        table,
+        spark.createDataFrame([(1, "gone", "a@example.com")], ddl + ", email string"),
+        3,
+        "crm",
+    )
+
+    row = rows(spark.table(table.fqn))[1]
+    assert (row["_is_deleted"], row["email"], row["_execution_id"]) == (True, None, 2)
 
 
 def test_scd2_evolve_adds_a_new_column_and_records_the_drift(spark):
@@ -1245,7 +1305,7 @@ def test_ignored_column_added_by_schema_evolution_does_not_count_as_a_change(spa
 
     all_rows = spark.table(table.fqn).collect()
     assert len(all_rows) == 1
-    assert all_rows[0]["seen"] is None  # no old value to compare: not a change
+    assert all_rows[0]["seen"] == 5  # filled in place: no old value, so not a change
     assert all_rows[0]["_execution_id"] == 1
 
     merge(spark, table, _seen_df(spark, (1, "Alice", 6)), 3, "crm")

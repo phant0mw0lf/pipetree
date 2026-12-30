@@ -232,7 +232,7 @@ def merge_scd1(
         ),
         set=update_values,
     )
-    in_place = _ignored_change_update(
+    in_place = _in_place_update(
         columns,
         table,
         reconciliation.target_columns,
@@ -240,8 +240,8 @@ def merge_scd1(
         _map_columns(prepared),
     )
     if in_place is not None:
-        # Only ignored columns changed (ignore_columns alone update in place): written in place,
-        # audit untouched.
+        # No tracked change, but an ignored column changed or the run adds a column: written
+        # in place, audit untouched.
         merge_builder = merge_builder.whenMatchedUpdate(condition=in_place[0], set=in_place[1])
     if snapshot_deleted:
         # merge.snapshot: an active key the batch does not have is deleted like a delete row,
@@ -367,13 +367,13 @@ def merge_scd2(
             condition=f"source.{_IS_DELETE_COL} = false AND ({change_cond})", set=close_for_change
         )
     )
-    in_place = _ignored_change_update(
+    in_place = _in_place_update(
         columns, table, reconciliation.target_columns, map_columns=_map_columns(not_deleted)
     )
     if in_place is not None:
-        # Only ignored columns changed (ignore_columns alone update in place): the CURRENT version
-        # is updated
-        # in place (the key condition only matches current rows); no new version.
+        # No tracked change, but an ignored column changed or the run adds a column: the
+        # CURRENT version is updated in place (the key condition only matches current rows);
+        # no new version.
         merge_builder = merge_builder.whenMatchedUpdate(condition=in_place[0], set=in_place[1])
     final_builder = merge_builder.whenNotMatchedInsert(
         condition=f"source.{_IS_DELETE_COL} = false", values=insert_new_key_values
@@ -940,7 +940,8 @@ def _comparable_columns(
     ]
     if existing_columns is not None:
         # A just-added column has no old value on the target side to
-        # compare against - it can't inform "did this row change".
+        # compare against - it can't inform "did this row change". Its values
+        # reach the existing rows through `_in_place_update`.
         candidates = [c for c in candidates if c in existing_columns]
     return candidates
 
@@ -956,36 +957,52 @@ def _ignored_columns(
     return cols
 
 
-def _ignored_change_update(
+def _in_place_update(
     columns: list,
     table: Table,
     existing_columns: frozenset[str] | None,
     extra_condition: str | None = None,
     map_columns: dict[str, DataType] | None = None,
 ) -> tuple[str, dict[str, str | Column]] | None:
-    """Condition and `set` for the in-place update of a matched row whose only
-    change is in `ignore_columns` (ignore_columns alone update in place): the ignored columns are
-    written,
-    audit columns are not bumped. None when there is nothing to compare."""
+    """Condition and `set` for the in-place update of a matched row that has no
+    tracked change. Two cases, written the same way, audit columns not bumped:
+
+    - only `ignore_columns` changed (ignore_columns alone update in place);
+    - the run adds a column (schema evolution) and the source has a value for
+      it: the target has no old value, so this is not a change of the row, but
+      the column is filled instead of staying NULL until the row changes.
+
+    None when there is neither an ignored column to compare nor an added one."""
     compare = _ignored_columns(columns, table, existing_columns)
-    if not compare:
+    added = _added_columns(columns, table, existing_columns)
+    if not compare and not added:
         return None
     maps = map_columns or {}
-    differs = " OR ".join(
+    differs = [
         f"NOT ({_comparable_sql('target', c, maps.get(c))}"
         f" <=> {_comparable_sql('source', c, maps.get(c))})"
         for c in compare
-    )
+    ]
+    differs += [f"source.{c} IS NOT NULL" for c in added]
     condition = f"source.{_IS_DELETE_COL} = false"
     if extra_condition:
         condition += f" AND {extra_condition}"
-    condition += f" AND ({differs})"
-    # Written: every ignored column the source carries (even a just-added one).
+    condition += f" AND ({' OR '.join(differs)})"
+    # Written: every ignored column the source carries, and every added column.
     written = [
-        c for c in columns if c in table.merge.ignore_columns and c not in table.business_key
+        c
+        for c in columns
+        if c not in table.business_key and (c in table.merge.ignore_columns or c in added)
     ]
     set_values: dict[str, str | Column] = {c: f"source.{c}" for c in written}
     return condition, set_values
+
+
+def _added_columns(columns: list, table: Table, existing_columns: frozenset[str] | None) -> list:
+    """Source columns the target does not have yet (added by this run)."""
+    if existing_columns is None:
+        return []
+    return [c for c in columns if c not in existing_columns and c not in table.business_key]
 
 
 def _sequence_key(value: Any) -> tuple[int, Any]:
@@ -1097,7 +1114,7 @@ def _change_condition_sql(
     compare_cols = _comparable_columns(columns, table, existing_columns)
     if not compare_cols:
         # No tracked column: nothing can be a tracked change (an ignored-only
-        # change is handled by `_ignored_change_update`).
+        # change is handled by `_in_place_update`).
         return "false"
     maps = map_columns or {}
     same = " AND ".join(

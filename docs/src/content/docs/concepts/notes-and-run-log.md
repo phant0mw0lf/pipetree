@@ -38,7 +38,7 @@ A failed run can also be mailed with all notes of every table. See [Notification
 
 It applies to scd1 and scd2. `replace` takes whatever the source says. `append` does not enforce a policy. Every non-empty diff is recorded as a note.
 
-A column that `evolve` adds is empty (NULL) in the rows that already exist. Only a row that is new or whose existing columns change is written with a value for the new column; an unchanged row keeps NULL there, and so does its current scd2 version. To fill the column for every row, reload the table with `init`.
+A column that `evolve` adds is filled in the run that adds it: for every key in the batch whose source value is not NULL. A row with no other change is written in place, without touching its audit columns and, in scd2, without a new version, because the column had no earlier value. A key the batch does not contain keeps NULL; to fill those too, reload the table with `init`.
 
 ## Run log
 
