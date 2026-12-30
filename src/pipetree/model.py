@@ -129,7 +129,7 @@ class Defaults(BaseModel):
     table: dict[str, Any] = Field(
         default_factory=dict,
         description="Table keys that apply to every table that does not set them itself "
-        "(`strategy`, `depends_on`, `tags`, `merge`, `schema_policy`). A layer's own "
+        "(`strategy`, `depends_on`, `tags`, `merge`, `schema_policy`, `row_filter`). A layer's own "
         "`defaults` block takes precedence, the table itself over both. `depends_on` "
         "reaches tables with a `logic` file only.",
     )
@@ -199,6 +199,25 @@ class Merge(BaseModel):
     )
 
 
+class RowFilter(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    function: str = Field(
+        description="Name of the filter function, as the platform resolves it "
+        "(`schema.function`, or with the catalog)."
+    )
+    columns: list[str] = Field(
+        min_length=1,
+        description="Columns of the table passed to the function, in its parameter order.",
+    )
+    on_missing_columns: Literal["fail", "skip"] = Field(
+        default="fail",
+        description="What happens when the table lacks one of `columns`: `fail` fails the "
+        "table before anything is written, `skip` writes it without a filter. `skip` is for "
+        "a filter set in a defaults block that also reaches tables it does not concern.",
+    )
+
+
 class Table(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -250,6 +269,13 @@ class Table(BaseModel):
         description="Name of a generated integer key column (scd1 and scd2 only). "
         "The unknown member gets -1.",
     )
+    row_filter: RowFilter | None = Field(
+        default=None,
+        description="Row filter the table must carry. Set before the first row is written "
+        "and checked before every later write; the table fails if it cannot be set. "
+        "`none` switches off a filter inherited from a defaults block. Needs a platform "
+        "with row filters (Databricks Unity Catalog).",
+    )
     tags: list[str] = Field(
         default_factory=list,
         description="Labels for selecting tables with `pipetree run --tag`. Lowercase letters, "
@@ -270,7 +296,9 @@ class Table(BaseModel):
 
 # The table keys a `defaults.table` or `<layer>.defaults` block may carry. Keys that
 # identify one table (`source`, `logic`, `business_key`, ...) are not defaults.
-TABLE_DEFAULT_KEYS = frozenset({"strategy", "depends_on", "tags", "merge", "schema_policy"})
+TABLE_DEFAULT_KEYS = frozenset(
+    {"strategy", "depends_on", "tags", "merge", "schema_policy", "row_filter"}
+)
 
 
 def resolve_table_defaults(raw: dict[str, Any]) -> dict[str, Any]:
@@ -375,4 +403,12 @@ def _build_table(
         schema_policy=table_raw.get("schema_policy", defaults.schema_policy),
         surrogate_key=table_raw.get("surrogate_key"),
         tags=table_raw.get("tags", []),
+        row_filter=_build_row_filter(table_raw.get("row_filter")),
     )
+
+
+def _build_row_filter(raw: Any) -> RowFilter | None:
+    # `none` is how a table opts out of a filter it would inherit.
+    if raw is None or raw == "none":
+        return None
+    return RowFilter.model_validate(raw)

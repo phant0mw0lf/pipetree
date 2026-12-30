@@ -75,3 +75,9 @@ def test_input_notes_come_after_the_merge_notes():
 def test_no_unrefreshed_inputs_adds_nothing():
     assert notes_for({"inputs_not_refreshed": []}) == []
     assert notes_for({"inputs_not_refreshed": None}) == []
+
+
+def test_a_row_filter_that_had_to_be_set_is_noted():
+    assert notes_for({"row_filter_set": "security.customer_filter"}) == [
+        "row filter set: security.customer_filter"
+    ]

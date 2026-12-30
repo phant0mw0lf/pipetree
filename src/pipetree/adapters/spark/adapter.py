@@ -27,6 +27,7 @@ from pipetree.adapters.spark.merge import (
     seed_unknown_member,
     strip_reserved_columns,
 )
+from pipetree.adapters.spark.row_filter import ensure_row_filter, row_filter_applies
 from pipetree.adapters.spark.transient import _translate
 from pipetree.model import System, Table
 from pipetree.platform.base import Platform
@@ -109,7 +110,16 @@ class SparkAdapter:
         source_df, null_keys_dropped = drop_null_business_keys(source_df, table)
 
         merge_fn = _MERGE_FUNCTIONS[table.strategy]
+        filter_set = False
+        if row_filter_applies(table, self._platform, source_df.columns):
+            if not self._spark.catalog.tableExists(table.fqn):
+                # Created empty by the strategy's own first load, so that the filter
+                # is on the table before the first row is.
+                merge_fn(self._spark, table, source_df.limit(0), execution_id, source_system, init)
+            filter_set = ensure_row_filter(self._spark, table)
         result = merge_fn(self._spark, table, source_df, execution_id, source_system, init)
+        if filter_set and table.row_filter is not None:
+            result["row_filter_set"] = table.row_filter.function
         if null_keys_dropped:
             result["null_keys_dropped"] = null_keys_dropped
 

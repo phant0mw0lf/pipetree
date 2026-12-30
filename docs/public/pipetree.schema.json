@@ -52,7 +52,7 @@
         },
         "table": {
           "$ref": "#/$defs/TableDefaults",
-          "description": "Table keys that apply to every table that does not set them itself (`strategy`, `depends_on`, `tags`, `merge`, `schema_policy`). A layer's own `defaults` block takes precedence, the table itself over both. `depends_on` reaches tables with a `logic` file only."
+          "description": "Table keys that apply to every table that does not set them itself (`strategy`, `depends_on`, `tags`, `merge`, `schema_policy`, `row_filter`). A layer's own `defaults` block takes precedence, the table itself over both. `depends_on` reaches tables with a `logic` file only."
         }
       },
       "title": "Defaults",
@@ -211,6 +211,41 @@
       "title": "Notifications",
       "type": "object"
     },
+    "RowFilter": {
+      "additionalProperties": false,
+      "properties": {
+        "function": {
+          "description": "Name of the filter function, as the platform resolves it (`schema.function`, or with the catalog).",
+          "title": "Function",
+          "type": "string"
+        },
+        "columns": {
+          "description": "Columns of the table passed to the function, in its parameter order.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Columns",
+          "type": "array"
+        },
+        "on_missing_columns": {
+          "default": "fail",
+          "description": "What happens when the table lacks one of `columns`: `fail` fails the table before anything is written, `skip` writes it without a filter. `skip` is for a filter set in a defaults block that also reaches tables it does not concern.",
+          "enum": [
+            "fail",
+            "skip"
+          ],
+          "title": "On Missing Columns",
+          "type": "string"
+        }
+      },
+      "required": [
+        "function",
+        "columns"
+      ],
+      "title": "RowFilter",
+      "type": "object"
+    },
     "SecretRef": {
       "description": "A `{secret: name}` reference, resolved later through the Platform seam.",
       "properties": {
@@ -364,6 +399,17 @@
           "description": "Name of a generated integer key column (scd1 and scd2 only). The unknown member gets -1.",
           "title": "Surrogate Key"
         },
+        "row_filter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RowFilter"
+            },
+            {
+              "const": "none"
+            }
+          ],
+          "description": "Row filter the table must carry. Set before the first row is written and checked before every later write; the table fails if it cannot be set. `none` switches off a filter inherited from a defaults block. Needs a platform with row filters (Databricks Unity Catalog)."
+        },
         "tags": {
           "description": "Labels for selecting tables with `pipetree run --tag`. Lowercase letters, digits, `-` and `_`, starting with a letter or digit, at most 40 characters, no duplicates within a table.",
           "items": {
@@ -413,6 +459,17 @@
         "merge": {
           "$ref": "#/$defs/Merge",
           "description": "Options for the scd1 and scd2 strategies."
+        },
+        "row_filter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RowFilter"
+            },
+            {
+              "const": "none"
+            }
+          ],
+          "description": "Row filter the table must carry. Set before the first row is written and checked before every later write; the table fails if it cannot be set. `none` switches off a filter inherited from a defaults block. Needs a platform with row filters (Databricks Unity Catalog)."
         },
         "schema_policy": {
           "description": "Schema drift policy for this table. Defaults to `defaults.schema_policy`.",

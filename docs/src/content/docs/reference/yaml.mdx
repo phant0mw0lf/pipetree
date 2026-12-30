@@ -26,7 +26,7 @@ Under `defaults`.
 | --- | --- | --- | --- |
 | `system_columns` | list[string] | `["_inserted_at", "_updated_at", "_is_deleted", "_execution_id", "_source_system"]` | Names of the audit columns. Read from the config but not used to select columns: pipetree stamps its fixed audit set on every table. |
 | `schema_policy` | "evolve" \| "fail" \| "ignore" | `"evolve"` | Schema drift policy for every table that does not set its own. |
-| `table` | TableDefaults | - | Table keys that apply to every table that does not set them itself (`strategy`, `depends_on`, `tags`, `merge`, `schema_policy`). A layer's own `defaults` block takes precedence, the table itself over both. `depends_on` reaches tables with a `logic` file only. |
+| `table` | TableDefaults | - | Table keys that apply to every table that does not set them itself (`strategy`, `depends_on`, `tags`, `merge`, `schema_policy`, `row_filter`). A layer's own `defaults` block takes precedence, the table itself over both. `depends_on` reaches tables with a `logic` file only. |
 
 ## System
 
@@ -45,6 +45,7 @@ Under `defaults.table` and `<layer>.defaults`. The fields are the Table fields o
 | --- | --- | --- | --- |
 | `depends_on` | "auto" \| list[string] | `[]` | `auto` reads the logic file; a list names parent tables (fqn or unambiguous bare name). |
 | `merge` | Merge | - | Options for the scd1 and scd2 strategies. |
+| `row_filter` | RowFilter \| "none" | - | Row filter the table must carry. Set before the first row is written and checked before every later write; the table fails if it cannot be set. `none` switches off a filter inherited from a defaults block. Needs a platform with row filters (Databricks Unity Catalog). |
 | `schema_policy` | "evolve" \| "fail" \| "ignore" | - | Schema drift policy for this table. Defaults to `defaults.schema_policy`. |
 | `strategy` | "scd2" \| "scd1" \| "replace" \| "append" | - | How the result is written to the table. Required, on the table or through a defaults block. |
 | `tags` | list[string] | `[]` | Labels for selecting tables with `pipetree run --tag`. Lowercase letters, digits, `-` and `_`, starting with a letter or digit, at most 40 characters, no duplicates within a table. |
@@ -65,6 +66,7 @@ Under `<layer>.tables.<name>`.
 | `unknown_member` | boolean | `false` | Seed one row with a sentinel business key for facts to resolve a missing key to. |
 | `schema_policy` | "evolve" \| "fail" \| "ignore" | - | Schema drift policy for this table. Defaults to `defaults.schema_policy`. |
 | `surrogate_key` | string \| null | `null` | Name of a generated integer key column (scd1 and scd2 only). The unknown member gets -1. |
+| `row_filter` | RowFilter \| "none" | - | Row filter the table must carry. Set before the first row is written and checked before every later write; the table fails if it cannot be set. `none` switches off a filter inherited from a defaults block. Needs a platform with row filters (Databricks Unity Catalog). |
 | `tags` | list[string] | `[]` | Labels for selecting tables with `pipetree run --tag`. Lowercase letters, digits, `-` and `_`, starting with a letter or digit, at most 40 characters, no duplicates within a table. |
 
 ## Notifications
@@ -94,6 +96,16 @@ Under a table's `source`.
 | --- | --- | --- | --- |
 | `system` | string | required | Name of a system declared under `systems`. |
 | `object` | string | required | What to read from the system: a table, entity or file name the reader understands. |
+
+## RowFilter
+
+Under a table's `row_filter`, or in a defaults block. See [Databricks](../../guides/databricks/#row-filters).
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `function` | string | required | Name of the filter function, as the platform resolves it (`schema.function`, or with the catalog). |
+| `columns` | list[string] | required | Columns of the table passed to the function, in its parameter order. |
+| `on_missing_columns` | "fail" \| "skip" | `"fail"` | What happens when the table lacks one of `columns`: `fail` fails the table before anything is written, `skip` writes it without a filter. `skip` is for a filter set in a defaults block that also reaches tables it does not concern. |
 
 ## Merge
 

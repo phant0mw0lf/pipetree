@@ -27,6 +27,7 @@ from pipetree.model import (
     TAG_PATTERN,
     Merge,
     Notifications,
+    RowFilter,
     Source,
     Table,
     resolve_table_defaults,
@@ -175,6 +176,9 @@ def _validate_table(path: str, table: Any, systems: dict[str, Any]) -> None:
     if "tags" in table:
         _validate_tags(f"{path}.tags", table["tags"])
 
+    if "row_filter" in table:
+        _validate_row_filter(f"{path}.row_filter", table["row_filter"])
+
     # After unknown_member and surrogate_key, which name their own key when the
     # business key is missing.
     if strategy in ("scd1", "scd2") and not table.get("business_key"):
@@ -209,6 +213,21 @@ def _validate_tags(path: str, tags: Any) -> None:
         if tag in seen:
             raise ConfigError(path=f"{path}[{i}]", reason=f"duplicate tag {tag!r}")
         seen.add(tag)
+
+
+def _validate_row_filter(path: str, row_filter: Any) -> None:
+    if row_filter == "none":
+        return
+    if not isinstance(row_filter, dict):
+        raise ConfigError(
+            path=path, reason="must be a mapping with 'function' and 'columns', or none"
+        )
+    try:
+        RowFilter.model_validate(row_filter)
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        location = ".".join([path, *(str(part) for part in first["loc"])])
+        raise ConfigError(path=location, reason=first["msg"]) from exc
 
 
 def _validate_surrogate_key(path: str, table: dict[str, Any], strategy: str) -> None:
