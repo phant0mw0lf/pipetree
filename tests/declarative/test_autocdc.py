@@ -278,3 +278,21 @@ def test_two_rendered_tables_form_a_valid_multi_statement_file():
     assert len(statements) == 4
     assert (first + "\n\n" + second).rstrip().endswith(";")
     assert first.count(";") == 2 and second.count(";") == 2
+
+
+def test_the_table_comment_becomes_the_streaming_table_comment():
+    table = make_table("scd1", comment="CRM accounts, it's one row per id.", columns={"name": "x"})
+
+    sql = render_sql(translate_table(table, source="src"))
+
+    assert sql.startswith(
+        "CREATE OR REFRESH STREAMING TABLE bronze.customer\n"
+        "  COMMENT 'CRM accounts, it\\'s one row per id.';\n"
+    )
+    assert "name" not in sql
+
+
+def test_no_comment_leaves_the_streaming_table_statement_as_it_was():
+    sql = render_sql(translate_table(make_table("scd1"), source="src"))
+
+    assert sql.startswith("CREATE OR REFRESH STREAMING TABLE bronze.customer;\n")

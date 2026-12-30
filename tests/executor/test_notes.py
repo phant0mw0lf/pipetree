@@ -81,3 +81,11 @@ def test_a_row_filter_that_had_to_be_set_is_noted():
     assert notes_for({"row_filter_set": "security.customer_filter"}) == [
         "row filter set: security.customer_filter"
     ]
+
+
+def test_comments_that_were_set_skipped_or_refused_are_noted():
+    assert notes_for({"comments_set": ["table", "name"]}) == ["comment set: table, name"]
+    assert notes_for({"comments_skipped": ["nmae"]}) == ["comment skipped, no such column: nmae"]
+    assert notes_for({"comments_failed": "PermissionError: no MODIFY"}) == [
+        "comments not set: PermissionError: no MODIFY"
+    ]
