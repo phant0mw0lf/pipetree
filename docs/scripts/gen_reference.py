@@ -25,6 +25,7 @@ from pydantic.json_schema import models_json_schema
 from pipetree import __version__
 from pipetree.cli import main
 from pipetree.model import (
+    TABLE_DEFAULT_KEYS,
     Defaults,
     EmailNotification,
     Merge,
@@ -63,7 +64,9 @@ def build_schema() -> dict[str, Any]:
     table = defs["Table"]
     for name in _DERIVED_TABLE_FIELDS:
         table["properties"].pop(name)
-    table["required"] = ["strategy"]
+    # `strategy` is required, but a defaults block may be what sets it - a schema
+    # cannot see that, so the loader is the one that reports a missing strategy.
+    table.pop("required", None)
     table["title"] = "Table"
     table["description"] = "One table. Exactly one of `source` and `logic`."
     table["oneOf"] = [{"required": ["source"]}, {"required": ["logic"]}]
@@ -74,6 +77,19 @@ def build_schema() -> dict[str, Any]:
     )
     table["properties"]["table_schema"].pop("default", None)
 
+    defs["TableDefaults"] = {
+        "title": "TableDefaults",
+        "description": "Table keys for more than one table. The table itself wins over its "
+        "layer's `defaults`, the layer over `defaults.table`. `merge` is combined key by "
+        "key, every other value is replaced.",
+        "type": "object",
+        "properties": {name: table["properties"][name] for name in sorted(TABLE_DEFAULT_KEYS)},
+        "additionalProperties": False,
+    }
+    defs["Defaults"]["properties"]["table"] = {
+        "$ref": "#/$defs/TableDefaults",
+        "description": defs["Defaults"]["properties"]["table"]["description"],
+    }
     defs["Layer"] = {
         "title": "Layer",
         "description": "A layer: a namespace for tables, not an execution barrier.",
@@ -83,8 +99,14 @@ def build_schema() -> dict[str, Any]:
                 "type": "object",
                 "description": "Tables by name.",
                 "additionalProperties": {"$ref": "#/$defs/Table"},
-            }
+            },
+            "defaults": {
+                "$ref": "#/$defs/TableDefaults",
+                "description": "Table keys for every table of this layer that does not "
+                "set them itself.",
+            },
         },
+        "additionalProperties": False,
         "required": ["tables"],
     }
     defs["System"]["required"] = ["type"]
@@ -211,8 +233,9 @@ def render_yaml(schema: dict[str, Any]) -> str:
         "| `defaults` | Defaults | Optional. Values for every table. |",
         "| `systems` | map[string, System] | Declared systems. |",
         "| `notifications` | Notifications | Optional. Who is told about a failed run. |",
-        "| any other key | Layer | A layer with a `tables` map of name to Table. "
-        "The layer name is the default schema of its tables. |",
+        "| any other key | Layer | A layer with a `tables` map of name to Table and an "
+        "optional `defaults` block (TableDefaults). The layer name is the default schema "
+        "of its tables. |",
         "",
         section("Defaults", "Defaults", "Under `defaults`."),
         section(
@@ -220,6 +243,12 @@ def render_yaml(schema: dict[str, Any]) -> str:
             "System",
             "Under `systems.<name>`. Which other keys apply depends on `type`.",
             extra_system,
+        ),
+        section(
+            "TableDefaults",
+            "TableDefaults",
+            "Under `defaults.table` and `<layer>.defaults`. The fields are the Table fields "
+            "of the same name.",
         ),
         section("Table", "Table", "Under `<layer>.tables.<name>`."),
         section(
