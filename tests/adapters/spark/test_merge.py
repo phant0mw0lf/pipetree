@@ -716,6 +716,21 @@ def test_scd1_a_column_added_by_evolve_is_not_written_into_a_soft_deleted_row(sp
     assert (row["_is_deleted"], row["email"], row["_execution_id"]) == (True, None, 2)
 
 
+@pytest.mark.parametrize("policy", ["evolve", "fail"])
+def test_a_literal_column_is_no_schema_drift_on_the_second_run(spark, policy):
+    # `'crm' AS origin` is NOT NULL in the batch and nullable in the table.
+    table = make_table(f"literal_{policy}", "scd1", schema_policy=policy)
+    batch = spark.createDataFrame([(1, "Alice")], "id int, name string").selectExpr(
+        "id", "name", "'crm' AS origin"
+    )
+    assert batch.schema["origin"].nullable is False
+    merge_scd1(spark, table, batch, 1, "crm")
+
+    result = merge_scd1(spark, table, batch, 2, "crm")
+
+    assert "schema_changes" not in result
+
+
 def test_scd2_evolve_adds_a_new_column_and_records_the_drift(spark):
     table = make_table("dim9", "scd2")
     merge_scd2(spark, table, spark.createDataFrame([(1, "Alice")], ["id", "name"]), 1, "crm")

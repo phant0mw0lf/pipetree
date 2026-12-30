@@ -50,6 +50,14 @@ def test_detects_a_nullability_change():
     assert changes == [SchemaChange("nullability", "id", old_nullable=False, new_nullable=True)]
 
 
+def test_a_source_column_that_cannot_be_null_is_no_drift_for_a_nullable_target():
+    # A literal in a logic file is NOT NULL; the table pipetree wrote is nullable.
+    source = {"kind": col("kind", "string", nullable=False)}
+    target = {"kind": col("kind", "string", nullable=True)}
+
+    assert diff_schemas(source, target) == []
+
+
 def test_retype_takes_priority_over_nullability_for_the_same_column():
     # a column can't sensibly report both in one diff pass
     source = {"id": col("id", "bigint", nullable=True)}
