@@ -30,6 +30,7 @@ from pipetree.adapters.spark.merge import (
 )
 from pipetree.adapters.spark.row_filter import ensure_row_filter, row_filter_applies
 from pipetree.adapters.spark.transient import _translate
+from pipetree.adapters.spark.views import ViewError, create_view, is_view
 from pipetree.model import System, Table
 from pipetree.platform.base import Platform
 from pipetree.platform.local import LocalPlatform
@@ -93,6 +94,9 @@ class SparkAdapter:
     def _run_table(
         self, table: Table, *, execution_id: int, init: bool = False
     ) -> dict[str, Any] | None:
+        if table.strategy == "view":
+            return create_view(self._spark, table, self._logic_path(table).read_text())
+
         if table.source is not None:
             system = self._systems[table.source.system]
             if self._read_source_override is not None:
@@ -112,6 +116,13 @@ class SparkAdapter:
         # Declared column comments ride in the column metadata, so a table this
         # run creates or overwrites has them from its first commit.
         source_df = with_column_comments(source_df, table)
+
+        # Checked up front: some engines would write the table over the view.
+        if is_view(self._spark, table.fqn):
+            raise ViewError(
+                f"{table.fqn}: strategy is {table.strategy}, but a view with this name exists. "
+                "pipetree does not drop it: drop the view yourself, or set strategy: view."
+            )
 
         merge_fn = _MERGE_FUNCTIONS[table.strategy]
         filter_set = False
@@ -135,7 +146,7 @@ class SparkAdapter:
         return result
 
     def _delete_by_execution_id(self, table: Table, execution_id: int) -> None:
-        if not self._spark.catalog.tableExists(table.fqn):
+        if table.strategy == "view" or not self._spark.catalog.tableExists(table.fqn):
             return
         DeltaTable.forName(self._spark, table.fqn).delete(f"_execution_id = {execution_id}")
 
@@ -152,10 +163,7 @@ class SparkAdapter:
         return reader.read(ctx)
 
     def _run_logic(self, table: Table) -> DataFrame:
-        if table.logic is None:
-            raise ValueError(f"{table.fqn}: no 'source' and no 'logic' - nothing to run")
-
-        path = self._base_dir / table.logic
+        path = self._logic_path(table)
         text = path.read_text()
 
         if path.suffix == ".sql":
@@ -163,6 +171,11 @@ class SparkAdapter:
         if path.suffix == ".py":
             return self._run_pyspark_logic(path, text)
         raise ValueError(f"{path}: don't know how to run a {path.suffix!r} logic file")
+
+    def _logic_path(self, table: Table) -> Path:
+        if table.logic is None:
+            raise ValueError(f"{table.fqn}: no 'source' and no 'logic' - nothing to run")
+        return self._base_dir / table.logic
 
     def _run_pyspark_logic(self, path: Path, text: str) -> DataFrame:
         # Convention: the file's final output is whatever it assigns to a
