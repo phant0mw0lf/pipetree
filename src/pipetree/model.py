@@ -276,6 +276,18 @@ class Table(BaseModel):
         "`none` switches off a filter inherited from a defaults block. Needs a platform "
         "with row filters (Databricks Unity Catalog).",
     )
+    comment: str | None = Field(
+        default=None,
+        description="Description of the table, written to the catalog as the table comment. "
+        "Set after the write when the table has none or a different one. Leaving the key out "
+        "leaves the table's comment alone.",
+    )
+    columns: dict[str, str] = Field(
+        default_factory=dict,
+        description="Column descriptions, `column: text`, written to the catalog as column "
+        "comments. A column the table does not have is noted, not an error. pipetree "
+        "describes its own audit columns.",
+    )
     tags: list[str] = Field(
         default_factory=list,
         description="Labels for selecting tables with `pipetree run --tag`. Lowercase letters, "
@@ -404,7 +416,13 @@ def _build_table(
         surrogate_key=table_raw.get("surrogate_key"),
         tags=table_raw.get("tags", []),
         row_filter=_build_row_filter(table_raw.get("row_filter")),
+        comment=_clean_comment(table_raw.get("comment")),
+        columns={c: text.strip() for c, text in (table_raw.get("columns") or {}).items()},
     )
+
+
+def _clean_comment(raw: str | None) -> str | None:
+    return raw.strip() if raw else None
 
 
 def _build_row_filter(raw: Any) -> RowFilter | None:

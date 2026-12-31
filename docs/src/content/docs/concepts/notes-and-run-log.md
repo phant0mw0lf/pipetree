@@ -14,7 +14,7 @@ Run 261010132021461: FAILED (exit code 1)
   upstream_failed    gold.fact_sales     attempts=0 0ms
 ```
 
-A **note** records something a merge changed without failing. The table still succeeds. There are five kinds:
+A **note** records something a merge changed without failing. The table still succeeds. These are the kinds:
 
 | Note | When |
 | --- | --- |
@@ -23,6 +23,10 @@ A **note** records something a merge changed without failing. The table still su
 | `snapshot: n key(s) not in the source were deleted` | A `merge.snapshot` batch did not have these active keys, so they were deleted. See [Snapshot merge](../../merge/snapshot/). |
 | `input not refreshed: <table>` | The table ran while a table it reads did not, in a partial run. See [Tags](../tags/#inputs-that-are-not-refreshed). |
 | `schema: ...` | The source schema differs from the table: added, removed or retyped columns, or a nullable source column for a NOT NULL table column (a source column that cannot be NULL, such as a literal, is no difference). What happens depends on `schema_policy`. |
+| `row filter set: <function>` | The table's declared `row_filter` was missing or a different one and had to be set before the write. See [Databricks](../../guides/databricks/#row-filters). |
+| `comment set: ...` | The table comment (`table`) or the named column comments differed from the config and were set. See [Descriptions](../yaml-structure/#descriptions). |
+| `comment skipped, no such column: ...` | `columns` describes a column the table does not have. |
+| `comments not set: ...` | The engine refused a comment, for example for lack of permission. The data is written. |
 
 Each note is also a `WARNING` log line. In the graph the table gets an amber badge, its hover text lists the notes and the end-of-run digest gets a `notes` column. See the [example](../../getting-started/with-problems/).
 

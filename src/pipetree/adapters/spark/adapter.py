@@ -18,6 +18,7 @@ from delta.tables import DeltaTable
 from pyspark.sql import DataFrame, SparkSession
 
 from pipetree.adapters.base import Capabilities
+from pipetree.adapters.spark.comments import ensure_comments, with_column_comments
 from pipetree.adapters.spark.merge import (
     drop_null_business_keys,
     merge_append,
@@ -108,6 +109,9 @@ class SparkAdapter:
         # input inherited, the merge below stamps this table's own.
         source_df = strip_reserved_columns(source_df, table)
         source_df, null_keys_dropped = drop_null_business_keys(source_df, table)
+        # Declared column comments ride in the column metadata, so a table this
+        # run creates or overwrites has them from its first commit.
+        source_df = with_column_comments(source_df, table)
 
         merge_fn = _MERGE_FUNCTIONS[table.strategy]
         filter_set = False
@@ -125,6 +129,8 @@ class SparkAdapter:
 
         if table.unknown_member:
             seed_unknown_member(self._spark, table, execution_id)
+
+        result.update(ensure_comments(self._spark, table))
 
         return result
 

@@ -179,6 +179,12 @@ def _validate_table(path: str, table: Any, systems: dict[str, Any]) -> None:
     if "row_filter" in table:
         _validate_row_filter(f"{path}.row_filter", table["row_filter"])
 
+    if "comment" in table:
+        _validate_comment(f"{path}.comment", table["comment"])
+
+    if "columns" in table:
+        _validate_column_comments(f"{path}.columns", table["columns"])
+
     # After unknown_member and surrogate_key, which name their own key when the
     # business key is missing.
     if strategy in ("scd1", "scd2") and not table.get("business_key"):
@@ -213,6 +219,31 @@ def _validate_tags(path: str, tags: Any) -> None:
         if tag in seen:
             raise ConfigError(path=f"{path}[{i}]", reason=f"duplicate tag {tag!r}")
         seen.add(tag)
+
+
+def _validate_comment(path: str, comment: Any) -> None:
+    if not isinstance(comment, str) or not comment.strip():
+        raise ConfigError(path=path, reason="must be a non-empty text")
+
+
+def _validate_column_comments(path: str, columns: Any) -> None:
+    if not isinstance(columns, dict):
+        raise ConfigError(path=path, reason="must be a mapping of column name to description")
+    seen: set[str] = set()
+    for column, comment in columns.items():
+        if not isinstance(column, str) or not column:
+            raise ConfigError(path=path, reason=f"{column!r} is not a column name")
+        if column in RESERVED_AUDIT_COLUMNS:
+            raise ConfigError(
+                path=f"{path}.{column}",
+                reason="is an audit column; pipetree describes those itself",
+            )
+        if column.lower() in seen:
+            raise ConfigError(
+                path=f"{path}.{column}", reason="is listed twice (names differ in case only)"
+            )
+        seen.add(column.lower())
+        _validate_comment(f"{path}.{column}", comment)
 
 
 def _validate_row_filter(path: str, row_filter: Any) -> None:

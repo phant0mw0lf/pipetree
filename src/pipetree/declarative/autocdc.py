@@ -16,6 +16,10 @@ pipeline file. `delete_mode` is not modeled beyond `ignore` dropping the
 delete signal entirely; AUTO CDC's own delete behavior differs by
 `stored_as_scd_type`, so check it against current Databricks docs.
 
+A table's `comment` becomes the streaming table's `COMMENT`. Its `columns`
+are not translated: a column comment belongs to a column definition with a
+type, and the flow declares no columns.
+
 AUTO CDC semantics differ from pipetree's merge:
 
 - scd2 history columns are `__START_AT`/`__END_AT`, carrying the SEQUENCE BY
@@ -48,6 +52,7 @@ class AutoCdcFlow:
     apply_as_delete_when: str | None
     stored_as_scd_type: int
     track_history_except_columns: list[str] = field(default_factory=list)
+    comment: str | None = None
 
 
 def translate_table(table: Table, *, source: str) -> AutoCdcFlow:
@@ -87,6 +92,7 @@ def translate_table(table: Table, *, source: str) -> AutoCdcFlow:
         apply_as_delete_when=delete_when,
         stored_as_scd_type=scd_type,
         track_history_except_columns=list(table.merge.ignore_columns),
+        comment=table.comment,
     )
 
 
@@ -94,7 +100,7 @@ def render_sql(flow: AutoCdcFlow, *, flow_name: str | None = None) -> str:
     flow_name = flow_name or f"{flow.target.replace('.', '_')}_flow"
 
     lines = [
-        f"CREATE OR REFRESH STREAMING TABLE {flow.target};",
+        f"CREATE OR REFRESH STREAMING TABLE {flow.target}{_comment_clause(flow.comment)};",
         "",
         f"CREATE FLOW {flow_name} AS AUTO CDC INTO",
         f"  {flow.target}",
@@ -115,3 +121,10 @@ def render_sql(flow: AutoCdcFlow, *, flow_name: str | None = None) -> str:
         lines.append(f"TRACK HISTORY ON * EXCEPT ({', '.join(flow.track_history_except_columns)})")
 
     return "\n".join(lines) + ";"
+
+
+def _comment_clause(comment: str | None) -> str:
+    if not comment:
+        return ""
+    escaped = comment.replace("\\", "\\\\").replace("'", "\\'")
+    return f"\n  COMMENT '{escaped}'"
