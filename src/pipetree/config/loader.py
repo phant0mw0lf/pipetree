@@ -43,7 +43,7 @@ LAYER_KEYS = frozenset({"tables", "defaults"})
 # Order matches the post's schema (`scd2 | scd1 | replace | append`,
 # `soft | hard | ignore`), not alphabetical, so error messages read the way
 # the docs do.
-VALID_STRATEGIES = ("scd2", "scd1", "replace", "append")
+VALID_STRATEGIES = ("scd2", "scd1", "replace", "append", "view")
 VALID_DELETE_MODES = ("soft", "hard", "ignore")
 
 
@@ -155,6 +155,9 @@ def _validate_table(path: str, table: Any, systems: dict[str, Any]) -> None:
             reason=f"{strategy!r} is not one of {'|'.join(VALID_STRATEGIES)}",
         )
 
+    if strategy == "view":
+        _validate_view(path, table)
+
     merge = table.get("merge")
     if merge is not None:
         _validate_merge(f"{path}.merge", merge, strategy)
@@ -219,6 +222,27 @@ def _validate_tags(path: str, tags: Any) -> None:
         if tag in seen:
             raise ConfigError(path=f"{path}[{i}]", reason=f"duplicate tag {tag!r}")
         seen.add(tag)
+
+
+def _validate_view(path: str, table: dict[str, Any]) -> None:
+    logic = table.get("logic")
+    if not isinstance(logic, str) or not logic.endswith(".sql"):
+        raise ConfigError(
+            path=f"{path}.strategy",
+            reason="view needs a .sql logic file: the view is created from its query",
+        )
+    if table.get("unknown_member"):
+        raise ConfigError(
+            path=f"{path}.unknown_member", reason="a view has no rows to seed a member into"
+        )
+    if table.get("row_filter") not in (None, "none"):
+        raise ConfigError(
+            path=f"{path}.row_filter",
+            reason=(
+                "a view cannot carry a row filter: it shows what the tables it reads let "
+                "through. Set row_filter: none on the view to state that on purpose"
+            ),
+        )
 
 
 def _validate_comment(path: str, comment: Any) -> None:

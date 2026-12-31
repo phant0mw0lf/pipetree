@@ -47,7 +47,7 @@ Under `defaults.table` and `<layer>.defaults`. The fields are the Table fields o
 | `merge` | Merge | - | Options for the scd1 and scd2 strategies. |
 | `row_filter` | RowFilter \| "none" | - | Row filter the table must carry. Set before the first row is written and checked before every later write; the table fails if it cannot be set. `none` switches off a filter inherited from a defaults block. Needs a platform with row filters (Databricks Unity Catalog). |
 | `schema_policy` | "evolve" \| "fail" \| "ignore" | - | Schema drift policy for this table. Defaults to `defaults.schema_policy`. |
-| `strategy` | "scd2" \| "scd1" \| "replace" \| "append" | - | How the result is written to the table. Required, on the table or through a defaults block. |
+| `strategy` | "scd2" \| "scd1" \| "replace" \| "append" \| "view" | - | How the result is written to the table. `view` writes nothing: the logic file becomes a view. Required, on the table or through a defaults block. |
 | `tags` | list[string] | `[]` | Labels for selecting tables with `pipetree run --tag`. Lowercase letters, digits, `-` and `_`, starting with a letter or digit, at most 40 characters, no duplicates within a table. |
 
 ## Table
@@ -60,7 +60,7 @@ Under `<layer>.tables.<name>`.
 | `source` | Source \| null | `null` | Read from a declared system. Exactly one of `source` and `logic`. |
 | `logic` | string \| null | `null` | Path to a .sql or .py file, relative to the config. Exactly one of `source` and `logic`. |
 | `business_key` | list[string] | `[]` | Columns that identify a row. Required for scd1, scd2 and unknown_member. |
-| `strategy` | "scd2" \| "scd1" \| "replace" \| "append" | - | How the result is written to the table. Required, on the table or through a defaults block. |
+| `strategy` | "scd2" \| "scd1" \| "replace" \| "append" \| "view" | - | How the result is written to the table. `view` writes nothing: the logic file becomes a view. Required, on the table or through a defaults block. |
 | `merge` | Merge | - | Options for the scd1 and scd2 strategies. |
 | `depends_on` | "auto" \| list[string] | `[]` | `auto` reads the logic file; a list names parent tables (fqn or unambiguous bare name). |
 | `unknown_member` | boolean | `false` | Seed one row with a sentinel business key for facts to resolve a missing key to. |

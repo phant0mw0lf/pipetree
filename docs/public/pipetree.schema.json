@@ -340,12 +340,13 @@
           "type": "array"
         },
         "strategy": {
-          "description": "How the result is written to the table. Required, on the table or through a defaults block.",
+          "description": "How the result is written to the table. `view` writes nothing: the logic file becomes a view. Required, on the table or through a defaults block.",
           "enum": [
             "scd2",
             "scd1",
             "replace",
-            "append"
+            "append",
+            "view"
           ],
           "title": "Strategy",
           "type": "string"
@@ -503,12 +504,13 @@
           "type": "string"
         },
         "strategy": {
-          "description": "How the result is written to the table. Required, on the table or through a defaults block.",
+          "description": "How the result is written to the table. `view` writes nothing: the logic file becomes a view. Required, on the table or through a defaults block.",
           "enum": [
             "scd2",
             "scd1",
             "replace",
-            "append"
+            "append",
+            "view"
           ],
           "title": "Strategy",
           "type": "string"

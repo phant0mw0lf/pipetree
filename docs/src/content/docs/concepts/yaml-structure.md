@@ -41,7 +41,7 @@ Three kinds of top-level keys:
 - `systems`: where data comes from. `type` picks the reader, the other keys go to it. See the [YAML reference](../../reference/yaml/).
 - Every other key is a **layer** with a `tables` map. The layer is a namespace and the default schema of its tables (`bronze.customer`). It is not an execution barrier: order comes from the [dependency tree](../dependency-tree/).
 
-A table has either a `source` (a system and an object) or a `logic` file (`.sql` or `.py`, path relative to the config), never both. `strategy` is required: [`replace`](../../merge/replace/), [`append`](../../merge/append/), [`scd1`](../../merge/scd1/) or [`scd2`](../../merge/scd2/). A bare table name works in `depends_on` and `--select` as long as only one table has it.
+A table has either a `source` (a system and an object) or a `logic` file (`.sql` or `.py`, path relative to the config), never both. `strategy` is required: [`replace`](../../merge/replace/), [`append`](../../merge/append/), [`scd1`](../../merge/scd1/), [`scd2`](../../merge/scd2/) or [`view`](../../merge/view/), which writes nothing and creates the logic file as a view. A bare table name works in `depends_on` and `--select` as long as only one table has it.
 
 ## Table defaults
 

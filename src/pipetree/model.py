@@ -38,7 +38,7 @@ RESERVED_AUDIT_COLUMNS = frozenset(
 DELETE_MARKER_COLUMN = "__pipetree_is_delete__"
 
 SchemaPolicy = Literal["evolve", "fail", "ignore"]
-Strategy = Literal["scd2", "scd1", "replace", "append"]
+Strategy = Literal["scd2", "scd1", "replace", "append", "view"]
 DeleteMode = Literal["soft", "hard", "ignore"]
 
 RESERVED_TOP_LEVEL_KEYS = {"defaults", "systems", "notifications"}
@@ -241,8 +241,8 @@ class Table(BaseModel):
         description="Columns that identify a row. Required for scd1, scd2 and unknown_member.",
     )
     strategy: Strategy = Field(
-        description="How the result is written to the table. Required, on the table or "
-        "through a defaults block."
+        description="How the result is written to the table. `view` writes nothing: the "
+        "logic file becomes a view. Required, on the table or through a defaults block."
     )
     merge: Merge = Field(
         default_factory=Merge,
