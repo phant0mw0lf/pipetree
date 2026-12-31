@@ -68,6 +68,8 @@ Under `<layer>.tables.<name>`.
 | `schema_policy` | "evolve" | "fail" | "ignore" | - | Schema drift policy for this table. Defaults to `defaults.schema_policy`. |
 | `surrogate_key` | string | null | `null` | Name of a generated integer key column (scd1 and scd2 only). The unknown member gets -1. |
 | `row_filter` | RowFilter | "none" | - | Row filter the table must carry. Set before the first row is written and checked before every later write; the table fails if it cannot be set. `none` switches off a filter inherited from a defaults block. Needs a platform with row filters (Databricks Unity Catalog). |
+| `comment` | string | null | `null` | Description of the table, written to the catalog as the table comment. Set after the write when the table has none or a different one. Leaving the key out leaves the table's comment alone. |
+| `columns` | map\[string, string] | - | Column descriptions, `column: text`, written to the catalog as column comments. A column the table does not have is noted, not an error. pipetree describes its own audit columns. |
 | `tags` | list\[string] | `[]` | Labels for selecting tables with `pipetree run --tag`. Lowercase letters, digits, `-` and `_`, starting with a letter or digit, at most 40 characters, no duplicates within a table. |
 
 ## Notifications

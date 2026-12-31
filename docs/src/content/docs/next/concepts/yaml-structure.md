@@ -85,6 +85,35 @@ gold:
 * A `depends_on` default reaches tables with a `logic` file only; a source table reads a system, not other tables.
 * A value is checked on the table it reaches, so an error names that table.
 
+## Descriptions
+
+A table can carry its description, and one per column. They are written to the catalog as the table comment and the column comments, where Catalog Explorer, a SQL endpoint or an assistant that reads the catalog shows them next to the data.
+
+```yaml validate
+systems:
+  crm:
+    type: csv
+    path: landing/crm/account.csv
+
+bronze:
+  tables:
+    customer:
+      source: { system: crm, object: account }
+      business_key: [accountid]
+      strategy: scd1
+      comment: CRM accounts as delivered, one row per account id.
+      columns:
+        accountid: CRM account id, the business key.
+        name: Display name at the time of the extract.
+```
+
+* **When they are set.** Column comments are part of the write when the run creates or overwrites the table. After the write, pipetree compares the table with the config and sets only what differs, so a table that already says what the config says gets no extra commit.
+* **`replace` keeps them.** An overwrite replaces the schema of a table, and with it every column comment that was set from outside. Declared comments are written again with each overwrite.
+* **Leaving a key out leaves the comment alone.** pipetree does not remove a comment, also not one it set earlier.
+* **A column the table does not have** is a [note](../notes-and-run-log/), not an error. So is a comment that cannot be set, for example for lack of permission: the load stands.
+* **Audit columns** (`_inserted_at`, `_execution_id`, ...) are described by pipetree when it creates a table. They cannot be listed under `columns`, and an existing table is not altered for them.
+* `comment` and `columns` describe one table, so they are not [table defaults](#table-defaults).
+
 ## Secrets
 
 Any system value can be `{ secret: name }`. The platform resolves it at run time, so the YAML is the same everywhere:
